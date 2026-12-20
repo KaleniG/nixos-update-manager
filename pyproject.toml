@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nixos-update-manager"
+version = "0.1.0"
+description = "A GNOME app that checks for, previews and installs updates to a flake-based NixOS system"
+requires-python = ">=3.11"
+dependencies = ["PyGObject"]
+
+[project.scripts]
+update-manager = "update_manager.main:main"
+
+[tool.setuptools]
+packages = ["update_manager"]

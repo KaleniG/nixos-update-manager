@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Update Manager
+GenericName=Software Updates
+Comment=Check for and install system updates
+Exec=update-manager
+Icon=io.github.kalenig.UpdateManager
+Terminal=false
+DBusActivatable=true
+Categories=System;Settings;PackageManager;
+Keywords=update;upgrade;nixos;nix;flake;rebuild;rollback;generation;
+StartupNotify=true

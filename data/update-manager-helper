@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Runs as root through pkexec. It only switches to a system that is already
+# built (the app builds it as the user), the same way nixos-rebuild switch does.
+#
+#   update-manager-helper switch <nix store path of a NixOS system>
+#   update-manager-helper rollback <generation number>
+set -euo pipefail
+export PATH=/run/current-system/sw/bin:@path@
+
+profile=/nix/var/nix/profiles/system
+
+case "${1:-}" in
+  switch)
+    system=$(realpath -e -- "${2:?missing system path}")
+    if [[ $system != /nix/store/* || ! -x $system/bin/switch-to-configuration || ! -e $system/nixos-version ]]; then
+      echo "Not a NixOS system: $system" >&2
+      exit 2
+    fi
+    echo "Setting the new system as the default boot entry"
+    nix-env --profile "$profile" --set "$system"
+    echo "Activating the new system"
+    exec "$system/bin/switch-to-configuration" switch
+    ;;
+  rollback)
+    generation=${2:?missing generation}
+    if [[ ! $generation =~ ^[0-9]+$ || ! -e $profile-$generation-link ]]; then
+      echo "No such system version: $generation" >&2
+      exit 2
+    fi
+    echo "Setting version $generation as the default boot entry"
+    nix-env --profile "$profile" --switch-generation "$generation"
+    echo "Activating version $generation"
+    exec "$profile/bin/switch-to-configuration" switch
+    ;;
+  *)
+    echo "usage: $0 switch <system> | rollback <generation>" >&2
+    exit 2
+    ;;
+esac
