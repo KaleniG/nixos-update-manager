@@ -1,7 +1,7 @@
 {
   description = "Update Manager: a GNOME app that checks for, previews and installs updates to a flake-based NixOS system";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs = { self, nixpkgs }:
     let
@@ -20,6 +20,14 @@
 
       # programs.update-manager.enable = true;  → the app, its polkit action and autostart
       nixosModules.default = import ./nix/module.nix;
+
+      # syntax errors, undefined names, unused imports
+      checks = forAll (pkgs: {
+        pyflakes = pkgs.runCommand "nixos-update-manager-pyflakes" { nativeBuildInputs = [ pkgs.python3Packages.pyflakes ]; } ''
+          pyflakes ${./update_manager}
+          touch $out
+        '';
+      });
 
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
