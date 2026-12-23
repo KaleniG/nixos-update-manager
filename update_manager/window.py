@@ -90,6 +90,10 @@ class UpdatesPage(Gtk.Stack):
         elif u.update:
             self._show_update(u.update)
             self.set_visible_child_name("available")
+        elif u.stale:
+            self._status(APP_ID + "-symbolic", "Your Configuration Changed",
+                         "The update that was ready no longer matches it. Check again to include your changes.",
+                         [("Check for Updates", "app.check", True)])
         elif restart_pending():
             self._status("system-reboot-symbolic", "Restart to Finish Updating",
                          "The new kernel is used after a restart.",

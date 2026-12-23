@@ -34,10 +34,14 @@ STORE_NAME = re.compile(r"/nix/store/[a-z0-9]{32}-([^'\s]+)")
 DIFF_LINE = re.compile(r"^(?P<name>[^:]+): (?P<rest>.*?)(?:,? ?(?P<size>[+-]\d+(?:\.\d+)? [KMGT]iB))?$")
 
 
+RETRY = 10 * 60  # first wait after a failed fetch; doubles each time, up to the check interval
+
+
 class JobError(Exception):
-    def __init__(self, message, title="Something Went Wrong"):
+    def __init__(self, message, title="Something Went Wrong", temporary=False):
         super().__init__(message)
         self.title = title
+        self.temporary = temporary  # likely to go away by itself, e.g. offline
 
 
 class Cancelled(Exception):
@@ -267,6 +271,7 @@ class Updater(GObject.Object):
         self.log = []
         self._proc = None
         self._cancelled = False
+        self._seen = None        # configuration at the last look, see _settled
         self.state = self._load_state()
 
     # ---- state
@@ -279,6 +284,7 @@ class Updater(GObject.Object):
         update = state.get("update")
         if update and not self._still_valid(update):
             state.pop("update")
+            state["stale"] = True
         return state
 
     def _save_state(self):
@@ -312,6 +318,62 @@ class Updater(GObject.Object):
     def last_checked(self):
         return self.state.get("checked", 0)
 
+    @property
+    def stale(self):
+        """An update was dropped because the configuration changed after the check."""
+        return bool(self.state.get("stale"))
+
+    def _drop_stale(self):
+        self.state.pop("update", None)
+        self.state["stale"] = True
+        self._save_state()
+
+    def verify(self):
+        """Drops the available update if the configuration changed since the check."""
+        if self.busy or not self.update or self._still_valid(self.update):
+            return
+        self._drop_stale()
+        self.emit("changed")
+
+    # ---- when to check by itself
+
+    def _interval(self):
+        return self.settings.get("interval_hours") * 3600
+
+    def _settled(self):
+        """The configuration is the same as at the last look: nobody is editing it right now."""
+        flake = self.settings.flake
+        try:
+            now = (fingerprint(flake, tracked_files(flake)), _read(os.path.join(flake, "flake.lock")))
+        except (OSError, subprocess.CalledProcessError):
+            return False
+        settled, self._seen = now == self._seen, now
+        return settled
+
+    def check_due(self):
+        """Whether an automatic check should run now."""
+        now = time.time()
+        # (a wait longer than the interval means the clock was changed: ignore it)
+        if 0 < self.state.get("retry_at", 0) - now <= self._interval():
+            return False
+        if self.stale and self._settled():
+            return True
+        return now - self.last_checked >= self._interval()
+
+    def _check_failed(self, error):
+        """Plans the next automatic check; without this it would run again at every tick.
+
+        Only a temporary problem is retried sooner than usual. A system that does
+        not build would just be built again, and a cancelled check was not wanted.
+        """
+        wait = self._interval()
+        if error and error.temporary:
+            failures = self.state.get("failures", 0) + 1
+            self.state["failures"] = failures
+            wait = min(wait, RETRY * 2 ** min(failures - 1, 10))
+        self.state["retry_at"] = time.time() + wait
+        self._save_state()
+
     # ---- running jobs
 
     def _start(self, job, phase, fn):
@@ -339,6 +401,8 @@ class Updater(GObject.Object):
     def _finish(self, job, ok, message, error):
         self.job = None
         self.error = error
+        if job == "check" and not ok:
+            self._check_failed(error)
         self.emit("changed")
         self.emit("finished", job, ok, message)
         return False
@@ -437,7 +501,7 @@ class Updater(GObject.Object):
             self._run(["nix", "flake", "update", *wanted, "--flake", STAGE])
         except _CommandFailed as e:
             raise JobError(f"Could not fetch the latest sources. Are you online?\n\n{e.last}",
-                           "Could Not Check for Updates") from e
+                           "Could Not Check for Updates", temporary=True) from e
         new_text = _read(os.path.join(STAGE, "flake.lock")) or ""
         changes = input_changes(old, json.loads(new_text))
 
@@ -510,8 +574,7 @@ class Updater(GObject.Object):
         if not update:
             raise JobError("There is no update to install.")
         if not self._still_valid(update):
-            self.state.pop("update", None)
-            self._save_state()
+            self._drop_stale()
             raise JobError("Your configuration changed since the last check. Check again to include those changes.",
                            "Check Again")
 

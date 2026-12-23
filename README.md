@@ -10,7 +10,8 @@ one click and your password.
 - **Top bar icon** (via the AppIndicator extension) that changes when updates
   are available, with a menu to check, install or open the app
 - **Automatic checks** every hour, 6 hours, day or week, skipped on metered
-  connections, with a notification when something is ready
+  connections, with a notification when something is ready. An update that
+  doesn't build is tried again at the next check, not over and over
 - **See before you install**: every source (flake input) that moves, with its
   dates and a link to the commits, and every package that changes version,
   plus the new and removed ones
@@ -35,8 +36,9 @@ one click and your password.
                                                        then: copy flake.lock back, git commit
 
 Your real configuration is never changed during a check. If you edit the
-configuration after a check, Install asks you to check again, so the installed
-system always matches your files.
+configuration after a check, the prepared update is dropped and, once you have
+stopped editing for a few minutes, checked for again (automatic checks on), so
+the installed system always matches your files.
 
 Only one small helper runs as root (`libexec/update-manager-helper`). It
 can only switch to a NixOS system that is already in the Nix store, or roll

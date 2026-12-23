@@ -1,5 +1,4 @@
 import sys
-import time
 
 import gi
 
@@ -67,6 +66,7 @@ class Application(Adw.Application):
         return 0
 
     def do_activate(self):
+        self.updater.verify()
         windows = self.get_windows()
         window = windows[0] if windows else Window(self)
         window.present()
@@ -113,6 +113,8 @@ class Application(Adw.Application):
             tooltip = f"{n} update{'s' if n != 1 else ''} available" if n else "Source updates available"
         elif u.error:
             icon, tooltip = APP_ID + "-symbolic", u.error.title
+        elif u.stale:
+            icon, tooltip = APP_ID + "-symbolic", "Your configuration changed since the last check"
         else:
             icon, tooltip = APP_ID + "-symbolic", "Your system is up to date"
         hidden = self.settings.get("tray") == "updates" and not u.update and not u.busy
@@ -129,9 +131,8 @@ class Application(Adw.Application):
 
     def _tick(self):
         s = self.settings
-        if not s.get("auto_check") or self.updater.busy:
-            return True
-        if time.time() - self.updater.last_checked < s.get("interval_hours") * 3600:
+        self.updater.verify()
+        if not s.get("auto_check") or self.updater.busy or not self.updater.check_due():
             return True
         monitor = Gio.NetworkMonitor.get_default()
         if not monitor.get_network_available():
