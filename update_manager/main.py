@@ -96,6 +96,10 @@ class Application(Adw.Application):
                    "cancel": self.updater.job == "check"}
         for name, enabled in actions.items():
             self.lookup_action(name).set_enabled(enabled)
+        if not self.updater.update:
+            # GNOME restores old notifications at login without a banner, leaving
+            # just a badge on the dock icon until the app withdraws them
+            self.withdraw_notification("updates")
 
     def _sync_tray(self):
         if not self.tray:
